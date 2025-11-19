@@ -1,0 +1,53 @@
+- name: SSH configuration parameters
+  hosts: clientmachine
+  become: yes
+
+  tasks:
+    - name: Backup existing sshd_config
+      ansible.builtin.copy:
+        src: /etc/ssh/sshd_config
+        dest: /etc/ssh/sshd_config.bak
+        remote_src: yes
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Comment out default "X11Forwarding yes" line using sed
+      ansible.builtin.command: >
+        sed -i '/^\s*X11Forwarding\s\+yes/s/^/#/' /etc/ssh/sshd_config
+
+    - name: Update SSH Configuration parameters
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^(#\\s*)?{{ item.key }}(\\s+.*)?$"
+        line: "{{ item.key }} {{ item.value }}"
+        state: present
+        insertafter: EOF
+        backrefs: no
+      loop:
+        - { key: 'PermitRootLogin', value: 'no' }
+        - { key: 'PasswordAuthentication', value: 'yes' }
+        - { key: 'PermitEmptyPasswords', value: 'no' }
+        - { key: 'IgnoreRhosts', value: 'yes' }
+        - { key: 'RhostsAuthentication', value: 'no' }
+        - { key: 'RhostsRSAAuthentication', value: 'no' }
+        - { key: 'RSAAuthentication', value: 'yes' }
+        - { key: 'HostbasedAuthentication', value: 'no' }
+        - { key: 'MaxStartups', value: '2' }
+        - { key: 'X11Forwarding', value: 'no' }
+        - { key: 'LogLevel', value: 'VERBOSE' }
+        - { key: 'StrictModes', value: 'yes' }
+        - { key: 'PermitUserEnvironment', value: 'no' }
+        - { key: 'ClientAliveCountMax', value: '2' }
+        - { key: 'MaxAuthTries', value: '3' }
+        - { key: 'MaxSessions', value: '2' }
+        - { key: 'TCPKeepAlive', value: 'no' }
+        - { key: 'AllowAgentForwarding', value: 'no' }
+      notify: Restart SSH
+
+  handlers:
+    - name: Restart SSH
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+

@@ -1,0 +1,140 @@
+- name: Install JDK from tarball and configure GlassFish
+  hosts: clientmachine
+  become: yes
+
+  vars:
+    local_jdk_tar: "jdk-8u251-linux-x64.tar.gz"
+    local_glassfish_zip: "ogs-3.1.2.2.zip"
+    remote_tmp_dir: "/tmp"
+    jdk_extract_path: "/usr/lib/jvm"
+    jdk_folder: "jdk1.8.0_251"
+    glassfish_install_dir: "/opt"
+
+  tasks:
+    - name: Copy JDK tarball to remote server
+      copy:
+        src: "{{ local_jdk_tar }}"
+        dest: "{{ remote_tmp_dir }}/"
+        mode: "0644"
+
+    - name: Copy GlassFish ZIP to remote server
+      copy:
+        src: "{{ local_glassfish_zip }}"
+        dest: "{{ remote_tmp_dir }}/"
+        mode: "0644"
+
+    - name: Ensure JDK directory exists
+      file:
+        path: "{{ jdk_extract_path }}"
+        state: directory
+        mode: "0755"
+
+    - name: Install unzip (Debian/Ubuntu)
+      apt:
+        name: unzip
+        state: present
+      when: ansible_os_family == "Debian"
+
+    - name: Extract JDK
+      unarchive:
+        src: "{{ remote_tmp_dir }}/{{ local_jdk_tar }}"
+        dest: "{{ jdk_extract_path }}"
+        remote_src: yes
+        creates: "{{ jdk_extract_path }}/{{ jdk_folder }}"
+
+    - name: Configure Java alternatives
+      command: >
+        update-alternatives --install "/usr/bin/java" "java"
+        "{{ jdk_extract_path }}/{{ jdk_folder }}/bin/java" 1
+      args:
+        creates: "/usr/bin/java"
+
+    - name: Create glassfish system user
+      user:
+        name: glassfish
+        home: /home/glassfish
+        shell: /bin/bash
+        system: yes
+        create_home: yes
+
+    - name: Create glassfishadm group
+      group:
+        name: glassfishadm
+        state: present
+
+    - name: Add glassfish user to glassfishadm group
+      user:
+        name: glassfish
+        groups: glassfishadm
+        append: yes
+
+    - name: Extract GlassFish
+      unarchive:
+        src: "{{ remote_tmp_dir }}/{{ local_glassfish_zip }}"
+        dest: "{{ glassfish_install_dir }}"
+        remote_src: yes
+
+    - name: Set environment variables
+      lineinfile:
+        path: /etc/profile.d/glassfish.sh
+        line: "{{ item }}"
+        create: yes
+      loop:
+        - "export JAVA_HOME={{ jdk_extract_path }}/{{ jdk_folder }}"
+        - "export GLASSFISH_HOME={{ glassfish_install_dir }}/glassfish3"
+        - "export PATH=$PATH:{{ glassfish_install_dir }}/glassfish3/bin"
+
+    - name: Change group ownership of GlassFish directory
+      file:
+        path: /opt/glassfish3
+        state: directory
+        recurse: yes
+        group: glassfishadm
+
+    - name: Change owner to glassfish user
+      file:
+        path: /opt/glassfish3
+        state: directory
+        recurse: yes
+        owner: glassfish
+
+    - name: Set permissions for bin directory
+      file:
+        path: /opt/glassfish3/bin
+        mode: "0770"
+        recurse: yes
+
+    - name: Set permissions for glassfish/bin directory
+      file:
+        path: /opt/glassfish3/glassfish/bin
+        mode: "0770"
+        recurse: yes
+
+    - name: Backup asenv.conf
+      copy:
+        src: /opt/glassfish3/glassfish/config/asenv.conf
+        dest: /opt/glassfish3/glassfish/config/asenv.conf.bak
+        remote_src: yes
+        mode: "0644"
+
+    - name: Add JAVA_HOME to asenv.conf
+      lineinfile:
+        path: /opt/glassfish3/glassfish/config/asenv.conf
+        line: 'AS_JAVA="/usr/lib/jvm/jdk1.8.0_251"'
+        insertafter: EOF
+        state: present
+
+    - name: Backup osgi.properties
+      copy:
+        src: /opt/glassfish3/glassfish/config/osgi.properties
+        dest: /opt/glassfish3/glassfish/config/osgi.properties.bak
+        remote_src: yes
+        mode: "0644"
+
+    - name: Add jre-1.8 mapping to osgi.properties
+      lineinfile:
+        path: /opt/glassfish3/glassfish/config/osgi.properties
+        line: 'jre-1.8=${jre-1.7}'
+        insertafter: EOF
+        state: present
+

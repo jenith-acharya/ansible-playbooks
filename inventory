@@ -1,0 +1,2 @@
+[clientmachine]
+172.7.0.176 ansible_user=devops ansible_port=22
